@@ -271,6 +271,123 @@ export default function App() {
   const [midVerifiedAt, setMidVerifiedAt] = useState(null);
   const [cardVerified, setCardVerified] = useState(false);
   const [cardVerifiedAt, setCardVerifiedAt] = useState(null);
+
+  // ================================================================
+  // 💳 線上出單作業流程（已簽署案件，經辦協助客戶完成繳費）
+  // ================================================================
+  const [showPaymentFlowModal, setShowPaymentFlowModal] = useState(false);
+  const [showPaymentNoticeModal, setShowPaymentNoticeModal] = useState(false);
+  const [showPolicyActiveModal, setShowPolicyActiveModal] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState(""); // "card" | "jkopay" | "bank"
+  const [payCardNumber, setPayCardNumber] = useState("");
+  const [payCardExpiry, setPayCardExpiry] = useState("");
+  const [payCardCvv, setPayCardCvv] = useState("");
+  const [payBankCode, setPayBankCode] = useState("");
+  const [payBankAccount, setPayBankAccount] = useState("");
+  const [paymentProcessing, setPaymentProcessing] = useState(false);
+
+  const handlePayCardNumberChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
+    const formatted = digits.replace(/(.{4})/g, "$1 ").trim();
+    setPayCardNumber(formatted);
+  };
+  const handlePayCardExpiryChange = (e) => {
+    let digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+    if (digits.length > 2) digits = digits.slice(0, 2) + "/" + digits.slice(2);
+    setPayCardExpiry(digits);
+  };
+  const handlePayBankAccountChange = (e) => {
+    setPayBankAccount(e.target.value.replace(/\D/g, "").slice(0, 14));
+  };
+  const handlePayBankCodeChange = (e) => {
+    setPayBankCode(e.target.value.replace(/\D/g, "").slice(0, 3));
+  };
+
+  // 點「出單」：帶入該筆已簽署案件資料，開啟線上出單作業流程
+  const openIssuePaymentFlow = (q) => {
+    setActiveSignRecord(q);
+    setClientName(q.clientName);
+    setCarNumber(q.carNumber);
+    setVehicle(q.vehicle);
+    setTotalPremium(q.totalPremium);
+    setOtpVerified(false);
+    setOtpVerifiedAt(null);
+    setOtpPhase("send");
+    setOtpInput("");
+    setPaymentMethod("");
+    setPayCardNumber("");
+    setPayCardExpiry("");
+    setPayCardCvv("");
+    setPayBankCode("");
+    setPayBankAccount("");
+    setShowPaymentFlowModal(true);
+  };
+
+  // 模擬繳費：驗證各繳費方式欄位是否填妥，成功後彈出保單生效說明
+  const handleConfirmPayment = () => {
+    if (!otpVerified) {
+      alert("⚠️ 請先完成OTP身分驗證，才能進行繳費。");
+      return;
+    }
+    if (!paymentMethod) {
+      alert("⚠️ 請選擇繳費方式。");
+      return;
+    }
+    if (paymentMethod === "card") {
+      const digits = payCardNumber.replace(/\s/g, "");
+      if (digits.length !== 16) {
+        alert("⚠️ 請輸入完整16碼信用卡卡號。");
+        return;
+      }
+      if (!/^\d{2}\/\d{4}$/.test(payCardExpiry)) {
+        alert("⚠️ 有效期限請輸入 MM/YYYY 格式。");
+        return;
+      }
+      if (payCardCvv.length !== 3) {
+        alert("⚠️ 請輸入卡片背面末3碼。");
+        return;
+      }
+    }
+    if (paymentMethod === "bank") {
+      if (payBankCode.length !== 3) {
+        alert("⚠️ 請輸入3碼銀行代碼。");
+        return;
+      }
+      if (payBankAccount.length !== 14) {
+        alert("⚠️ 請輸入14碼銀行帳號。");
+        return;
+      }
+    }
+    setPaymentProcessing(true);
+    // 🧪 先用模擬方式完成繳費，之後串接真實金流時，這裡改成呼叫金流API
+    setTimeout(async () => {
+      const qid = activeSignRecord?.quoteId;
+      if (qid) {
+        try {
+          await supabaseClient
+            .from("quote_full_records")
+            .update({ payment_status: "已出單" })
+            .eq("quotation_no", qid);
+        } catch (e) {}
+        setHistoryQuotes((prev) =>
+          prev.map((q) =>
+            q.quoteId === qid ? { ...q, paymentStatus: "已出單" } : q
+          )
+        );
+      }
+      setPaymentProcessing(false);
+      setShowPaymentFlowModal(false);
+      setShowPolicyActiveModal(true);
+    }, 1200);
+  };
+
+  // 保單生效說明關閉：整批收掉彈窗，回到經辦主頁
+  const closePolicyActiveModal = () => {
+    setShowPolicyActiveModal(false);
+    setShowTableModal(false);
+    setActiveSignRecord(null);
+  };
+
   const sendOtpCode = () => {
     const code = String(Math.floor(100000 + Math.random() * 900000));
     setOtpCode(code);
@@ -287,7 +404,7 @@ export default function App() {
     if (otpInput === otpCode) {
       setOtpVerified(true);
       setOtpVerifiedAt(new Date().toISOString());
-      alert("✅ OTP 身分驗證成功！現在可以送出簽名確認書。");
+      alert("✅ OTP 身分驗證成功！");
       setShowOtpModal(false);
       setOtpPhase("send");
       setOtpInput("");
@@ -295,35 +412,35 @@ export default function App() {
       alert("❌ 驗證碼錯誤，請重新輸入");
     }
   };
-    // 📱 MID（Mobile ID）身分驗證 — 目前為模擬流程，正式串接方式待後續提供
-    const verifyMid = () => {
-      setMidVerified(true);
-      setMidVerifiedAt(new Date().toISOString());
-      alert("✅（模擬）MID 手機門號身分驗證通過！");
-    };
-  
-    // 💳 信用卡持卡人身分驗證 — 目前為模擬流程，正式串接方式待後續提供
-    const [cardNumberInput, setCardNumberInput] = useState("");
-    const handleCardNumberChange = (e) => {
-      const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
-      const formatted = digits.replace(/(.{4})/g, "$1 ").trim();
-      setCardNumberInput(formatted);
-    };
-    const verifyCard = () => {
-      const digits = cardNumberInput.replace(/\s/g, "");
-      if (digits.length !== 16) {
-        alert("⚠️ 請輸入完整 16 碼信用卡卡號後再進行驗證。");
-        return;
-      }
-      setCardVerified(true);
-      setCardVerifiedAt(new Date().toISOString());
-      alert("✅（模擬）信用卡持卡人身分驗證通過！");
-    };
-   
-    // ℹ️ 身分驗證「說明及注意事項」彈窗開關
+
+  // 📱 MID（Mobile ID）身分驗證 — 目前為模擬流程，正式串接方式待後續提供
+  const verifyMid = () => {
+    setMidVerified(true);
+    setMidVerifiedAt(new Date().toISOString());
+    alert("✅（模擬）MID 手機門號身分驗證通過！");
+  };
+
+  // 💳 信用卡持卡人身分驗證 — 目前為模擬流程，正式串接方式待後續提供
+  const [cardNumberInput, setCardNumberInput] = useState("");
+  const handleCardNumberChange = (e) => {
+    const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
+    const formatted = digits.replace(/(.{4})/g, "$1 ").trim();
+    setCardNumberInput(formatted);
+  };
+  const verifyCard = () => {
+    const digits = cardNumberInput.replace(/\s/g, "");
+    if (digits.length !== 16) {
+      alert("⚠️ 請輸入完整 16 碼信用卡卡號後再進行驗證。");
+      return;
+    }
+    setCardVerified(true);
+    setCardVerifiedAt(new Date().toISOString());
+    alert("✅（模擬）信用卡持卡人身分驗證通過！");
+  };
+
   // ℹ️ 身分驗證「說明及注意事項」彈窗開關
   const [showVerifyInfoModal, setShowVerifyInfoModal] = useState(false);
- 
+
   // ================================================================
   // 🤖 AI快速報價（規則式問答版，先跑流程，之後可再串接真AI大腦）
   // ================================================================
@@ -335,7 +452,7 @@ export default function App() {
   const [aiListening, setAiListening] = useState(false);
   const [aiRecommendation, setAiRecommendation] = useState(null);
   const aiRecognitionRef = useRef(null);
- 
+
   const aiQuestions = [
     {
       key: "carInfo",
@@ -362,7 +479,7 @@ export default function App() {
       text: "最後，大概的預算是多少呢？(例如：2萬以內、不限預算)",
     },
   ];
- 
+
   const openAiQuoteModal = () => {
     setAiChatMessages([{ role: "ai", text: aiQuestions[0].text }]);
     setAiChatStep(0);
@@ -371,15 +488,15 @@ export default function App() {
     setAiRecommendation(null);
     setShowAiQuoteModal(true);
   };
- 
+
   const generateAiRecommendation = (answers) => {
     const wantText = answers.coverageWanted || "";
     const budgetText = answers.budget || "";
     const historyText = answers.claimHistory || "";
- 
+
     const wantAll = /都要|全部|全險/.test(wantText);
     const wantBasic = /基本|陽春|強制險就好|只要強制/.test(wantText);
- 
+
     const budgetNumMatch = budgetText.match(/(\d+(\.\d+)?)/);
     let budgetLevel = "mid";
     if (budgetNumMatch) {
@@ -389,10 +506,10 @@ export default function App() {
       else if (num >= 30000) budgetLevel = "high";
     }
     if (/不限|沒關係|都可以/.test(budgetText)) budgetLevel = "high";
- 
+
     const hasRisk =
       /(有.*(出險|酒駕)|酒駕)/.test(historyText) && !/沒有|無/.test(historyText);
- 
+
     const rec = {
       liability: true,
       hull:
@@ -410,23 +527,23 @@ export default function App() {
       rec.excess = false;
       rec.passenger = false;
     }
- 
+
     let note = "";
     if (hasRisk) {
       note =
         "由於您提到過去有出險或酒駕紀錄，實際保費可能會因從人係數而提高，正式試算時請提供詳細紀錄，以利業務員為您確認費率。";
     }
- 
+
     return { ...rec, note, budgetLevel };
   };
- 
+
   const handleAiChatSend = () => {
     const text = aiChatInput.trim();
     if (!text) return;
     const currentQuestion = aiQuestions[aiChatStep];
     const newAnswers = { ...aiChatAnswers, [currentQuestion.key]: text };
     const newMessages = [...aiChatMessages, { role: "user", text }];
- 
+
     const nextStep = aiChatStep + 1;
     if (nextStep < aiQuestions.length) {
       newMessages.push({ role: "ai", text: aiQuestions[nextStep].text });
@@ -446,11 +563,11 @@ export default function App() {
     }
     setAiChatInput("");
   };
- 
+
   const toggleAiRecommendationItem = (field) => {
     setAiRecommendation((prev) => (prev ? { ...prev, [field]: !prev[field] } : prev));
   };
- 
+
   // 「廠牌車系」是綁定資料庫選單的下拉選單，不能塞任意文字進去，
   // 所以用 AI 聊天時打的廠牌車型文字，去brandOptions裡面做寬鬆比對，
   // 找到才用 handleVChg 正確帶入（連同代號/排氣量/重置價格一起連動）。
@@ -470,7 +587,7 @@ export default function App() {
     }
     return match || null;
   };
- 
+
   // 🔢 從 claimHistory 文字中解析「出險」「酒駕」的次數（找不到明確次數就不亂猜）
   const cnNumMap = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
   const parseIncidentCount = (text, keyword) => {
@@ -487,7 +604,7 @@ export default function App() {
     if (cnMatch) return { count: cnNumMap[cnMatch[1]] || 1, mentioned: true };
     return { count: 0, mentioned: true }; // 有提到但抓不到明確次數
   };
- 
+
   const applyAiRecommendationToForm = () => {
     if (!aiRecommendation) return;
     setHasLiability(true);
@@ -495,15 +612,15 @@ export default function App() {
     setHasTheft(!!aiRecommendation.theft);
     setHasExcess(!!aiRecommendation.excess);
     setHasPassenger(!!aiRecommendation.passenger);
- 
+
     const today = new Date();
     const todayMM = String(today.getMonth() + 1).padStart(2, "0");
     const todayDD = String(today.getDate()).padStart(2, "0");
- 
+
     const genderText = aiChatAnswers.ageGender || "";
     if (/男/.test(genderText)) setGender("男");
     else if (/女/.test(genderText)) setGender("女");
- 
+
     // 🎂 生日：用年齡推算出生年(換算民國年)，月/日用今天的月日
     let birthdaySet = false;
     const ageMatch = genderText.match(/\d+/);
@@ -518,7 +635,7 @@ export default function App() {
         }
       }
     }
- 
+
     // 🚗 製造年月：解析 carYear 回答（支援「2020」「109年」「5年」「新車」等講法）
     const carYearText = aiChatAnswers.carYear || "";
     let manufYear = null;
@@ -542,7 +659,7 @@ export default function App() {
       setManufactureDate(`${manufYear}${todayMM}`);
       manufactureSet = true;
     }
- 
+
     // 🚦 出險/酒駕紀錄：
     // 只簡單問「出險次數」，沒細分是強制/車責/車體哪一種出的，所以改成依「實際有投保的項目」對應套用：
     //   - 強制肇事等級：法定一定有保，永遠套用
@@ -581,7 +698,7 @@ export default function App() {
       setDrunkCount(String(Math.min(10, duiInfo.count)));
       duiSet = true;
     }
- 
+
     const carInfoText = aiChatAnswers.carInfo || "";
     let brandMatch = null;
     if (carInfoText) {
@@ -613,7 +730,7 @@ export default function App() {
     }
     alert(msg);
   };
- 
+
   // 🎤 語音輸入（瀏覽器原生語音辨識，不支援的瀏覽器會提示改用打字）
   const toggleAiMic = () => {
     const SpeechRecognitionApi =
@@ -641,6 +758,7 @@ export default function App() {
     setAiListening(true);
     recognition.start();
   };
+
   const [queryLoading, setQueryLoading] = useState(false);
   const openQueryModal = async (qid) => {
     setShowQueryModal(true);
@@ -832,6 +950,162 @@ export default function App() {
   // 雙彈窗與手寫簽名控制變數
   const [showSignModal, setShowSignModal] = useState(false);
   const [showTableModal, setShowTableModal] = useState(false);
+  const [tableModalFilterMode, setTableModalFilterMode] = useState("all"); // "all" | "issue"
+
+  // ================================================================
+  // 📎 文件上傳（車籍資料）：txt優先規則式解析，圖檔先給提示訊息
+  // ================================================================
+  const [showFileUploadModal, setShowFileUploadModal] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [uploadImageKind, setUploadImageKind] = useState(null); // null | "choose"
+  const [idNumber, setIdNumber] = useState("");
+  const [clientAddress, setClientAddress] = useState("");
+
+  // txt內容規則式解析：抓「標籤：內容」這種固定格式的每一行
+  const parseTxtAndFillFields = (text) => {
+    const getValue = (line) => {
+      const idx = Math.max(line.indexOf("："), line.indexOf(":"), line.indexOf("="));
+      if (idx === -1) return null;
+      const v = line.slice(idx + 1).trim();
+      return v || null;
+    };
+    const applied = [];
+    const failed = [];
+    const matched = {
+      name: false,
+      car: false,
+      birthday: false,
+      id: false,
+      phone: false,
+      email: false,
+      address: false,
+      brand: false,
+    };
+
+    text.split(/\r?\n/).forEach((raw) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (!matched.name && /姓名/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setClientName(v);
+          applied.push("姓名：" + v);
+          matched.name = true;
+        }
+      } else if (!matched.car && /車[號号牌]/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setCarNumber(v);
+          applied.push("車號：" + v);
+          matched.car = true;
+        }
+      } else if (!matched.birthday && /生日|出生/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          const m = v.match(/(\d+)[.\/\-年](\d+)[.\/\-月]?(\d+)?/);
+          if (m) {
+            let y = parseInt(m[1], 10);
+            const mo = parseInt(m[2], 10);
+            const d = parseInt(m[3] || "1", 10);
+            if (y > 1911) y = y - 1911; // 西元年 -> 民國年
+            const bday = `${y}${String(mo).padStart(2, "0")}${String(d).padStart(2, "0")}`;
+            setBirthday(bday);
+            applied.push("生日：" + bday);
+            matched.birthday = true;
+          } else {
+            failed.push("生日（格式無法辨識：" + v + "）");
+          }
+        }
+      } else if (!matched.id && /(身分證|ID)/i.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setIdNumber(v);
+          applied.push("身分證字號：" + v);
+          matched.id = true;
+        }
+      } else if (!matched.phone && /(電話|手機)/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setPhone(v);
+          applied.push("電話：" + v);
+          matched.phone = true;
+        }
+      } else if (!matched.email && /(e-?mail|信箱)/i.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setClientEmail(v);
+          applied.push("Email：" + v);
+          matched.email = true;
+        }
+      } else if (!matched.address && /地址/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          setClientAddress(v);
+          applied.push("地址：" + v);
+          matched.address = true;
+        }
+      } else if (!matched.brand && /(廠牌|車系|車型)/.test(line)) {
+        const v = getValue(line);
+        if (v) {
+          const match = findBrandMatch(v);
+          if (match) {
+            handleVChg(match.label);
+            applied.push("廠牌車系：" + match.label);
+            matched.brand = true;
+          } else {
+            failed.push("廠牌車系（車型主檔查無對應「" + v + "」，請手動選取）");
+          }
+        }
+      }
+    });
+
+    setShowFileUploadModal(false);
+    let msg =
+      applied.length > 0
+        ? "✅ 已為您帶入以下欄位，請檢修確認：\n" + applied.join("\n")
+        : "⚠️ 沒有辨識到任何符合「標籤：內容」格式的欄位，請確認檔案格式。";
+    if (failed.length > 0) {
+      msg += "\n\n⚠️ 以下項目請手動確認：\n" + failed.join("\n");
+    }
+    alert(msg);
+  };
+
+  const handleUploadedFile = (file) => {
+    if (!file) return;
+    const isTxt = file.type === "text/plain" || /\.txt$/i.test(file.name);
+    const isImage = file.type.startsWith("image/");
+    if (isTxt) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        parseTxtAndFillFields(String(e.target.result || ""));
+      };
+      reader.readAsText(file, "utf-8");
+    } else if (isImage) {
+      setUploadImageKind("choose");
+    } else {
+      alert("⚠️ 目前僅支援 .txt 文字檔解析，其他格式（如PDF、Word等）尚未開放，請改用txt格式上傳。");
+    }
+  };
+
+  const handleFileDrop = (e) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    handleUploadedFile(file);
+  };
+  const handleFileInputChange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    handleUploadedFile(file);
+    e.target.value = "";
+  };
+  const respondHandwritingImage = () => {
+    setUploadImageKind(null);
+    alert("✍️ 本手寫圖檔更版後再行處理。");
+  };
+  const respondPrintedImage = () => {
+    setUploadImageKind(null);
+    alert("🖨️ 本印刷字體即將推出更新解析版。");
+  };
   const [activeSignRecord, setActiveSignRecord] = useState(null);
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
@@ -842,7 +1116,7 @@ export default function App() {
       setDepreciatedInsuredValue(0);
       return;
     }
-    const currentWestYear = 2026;
+    const currentWestYear = new Date().getFullYear();
     const mfWestYear = parseInt(manufactureDate.substring(0, 4)) || 2026;
     const calculatedAge = Math.max(0, currentWestYear - mfWestYear);
     setCarAge(calculatedAge);
@@ -986,14 +1260,23 @@ export default function App() {
             setCompulsoryPremium(data.forced_premium || 0);
             setArbitraryPremium(data.arbitrary_premium || 0);
             setTotalPremium(data.total_premium || 0);
-            const snap = data.ui_state_snapshot || {};
+            // 📞 電話號碼一律以 quote_full_records 的頂層 phone 欄位為準，不再依賴 ui_state_snapshot
+            let phoneValue = "";
+            try {
+              const { data: fullRecord } = await supabaseClient
+                .from("quote_full_records")
+                .select("phone")
+                .eq("quotation_no", signId)
+                .single();
+              phoneValue = fullRecord?.phone || "";
+            } catch (e2) {}
             setActiveSignRecord({
               quoteId: data.quotation_no,
               clientName: data.client_name,
               carNumber: data.plate_no,
               vehicle: data.vehicle_type_display,
               totalPremium: data.total_premium,
-              phone: snap.phone,
+              phone: phoneValue,
             });
             setShowSignModal(true); // 💡 網址參數有 signId 時，強制點火彈出手寫簽名畫面！
           }
@@ -1030,7 +1313,7 @@ export default function App() {
     .filter((r) => r.injury_coverage === liabilityCoverage)
     .map((r) => r.property_coverage);
   const triggerCalc = async () => {
-    const currentYear = 115;
+    const currentYear = new Date().getFullYear() - 1911;
     const age = currentYear - (parseInt(birthday.substring(0, 2)) || 48);
     let activeRule = INSURANCE_RATE_ENGINE;
 
@@ -1336,6 +1619,8 @@ export default function App() {
   };
 
   // 🚀 修正問題 2：精確對齊大表的資料欄位，讓一覽表的起保與到期日 100% 彩色現形！
+  // 📞 電話號碼一律以 quote_full_records 的頂層 phone 欄位為準，不再依賴 ui_state_snapshot（新舊資料格式不一致，該欄位不可靠）
+  // 📋 簽署狀態優先以 quote_full_records.sign_status 為準（有真實簽名圖檔／OTP驗證紀錄佐證），沒有值才 fallback 回 insurance_quotations.status，避免兩表不同步時畫面誤導
   const fetchHistory = async () => {
     try {
       const { data } = await supabaseClient
@@ -1343,6 +1628,22 @@ export default function App() {
         .select("*")
         .order("quotation_no", { ascending: false });
       if (data) {
+        // 撈 quote_full_records 的 quotation_no -> phone / sign_status / payment_status 對照表
+        const quoteNos = data.map((item) => item.quotation_no);
+        const phoneMap = {};
+        const signStatusMap = {};
+        const paymentStatusMap = {};
+        if (quoteNos.length > 0) {
+          const { data: fullRows } = await supabaseClient
+            .from("quote_full_records")
+            .select("quotation_no, phone, sign_status, payment_status")
+            .in("quotation_no", quoteNos);
+          (fullRows || []).forEach((row) => {
+            phoneMap[row.quotation_no] = row.phone || "";
+            signStatusMap[row.quotation_no] = row.sign_status || "";
+            paymentStatusMap[row.quotation_no] = row.payment_status || "";
+          });
+        }
         setHistoryQuotes(
           data.map((item) => {
             const snap = item.ui_state_snapshot || {};
@@ -1354,13 +1655,14 @@ export default function App() {
               compulsoryPremium: item.forced_premium || 0,
               arbitraryPremium: item.arbitrary_premium || 0,
               totalPremium: item.total_premium || 0,
-              status: item.status || "待簽署",
+              status: signStatusMap[item.quotation_no] || item.status || "待簽署",
+              paymentStatus: paymentStatusMap[item.quotation_no] || "未繳費",
               compulsoryStartDate: snap.compulsoryStartDate || "-",
               compulsoryEndDate: snap.compulsoryEndDate || "-",
               arbitraryStartDate: snap.arbitraryStartDate || "-",
               arbitraryEndDate: snap.arbitraryEndDate || "-",
               clientEmail: snap.clientEmail || "",
-              phone: snap.phone || "",
+              phone: phoneMap[item.quotation_no] || "",
               coverageItems: snap.coverageItems || [],
             };
           })
@@ -1724,11 +2026,14 @@ export default function App() {
               : q
           )
         );
-    
+
+        // 🎯 判斷目前是「客戶手機端」還是「經辦後台自己點簽名」
         const isCustomerFlow = window.location.search.includes("signId");
         if (isCustomerFlow) {
+          // 客戶端：停在「簽署完成」畫面，絕不掉回經辦後台
           setIsSigned(true);
         } else {
+          // 經辦後台自己簽：跟原本一樣，關閉彈窗、留在主畫面
           alert("✍️ 投保確認書簽署成功！該筆報價已由待簽署看板中除名！");
           setShowSignModal(false);
           setActiveSignRecord(null);
@@ -1747,8 +2052,8 @@ export default function App() {
         console.error("submitSignature unexpected error:", err);
         alert("⚠️ 送出時發生未預期錯誤：\n" + (err?.message || String(err)));
       }
-    }          
-  }
+    }
+  };
   // ====================================================================
   // 🎯 物理防禦雙視圖分流：當客戶點連結進來，直接滿版遮斷，背景絕對全白不穿透！
   // ====================================================================
@@ -1933,10 +2238,9 @@ export default function App() {
                 </button>
               </div>
           <div className="text-center text-muted small border-top pt-2">
-          🔒 本手寫電子簽章受商用加密協議保護。
+            🔒 本手寫電子簽章受商用加密協議保護。
+          </div>
         </div>
-      </div>
-        
         {showOtpModal && (
           <div
             className="modal d-block show bg-black bg-opacity-75"
@@ -2005,6 +2309,43 @@ export default function App() {
             </div>
           </div>
         )}
+        {showVerifyInfoModal && (
+          <div
+            className="modal d-block show bg-black bg-opacity-75"
+            style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100060, overflowY: "auto" }}
+          >
+            <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
+              <div className="bg-white rounded-3 p-4 shadow-lg" style={{ maxWidth: "480px", width: "100%" }}>
+                <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                  <h6 className="fw-bold text-primary mb-0">ℹ️ 說明及注意事項</h6>
+                  <button
+                    type="button"
+                    className="btn-close"
+                    onClick={() => setShowVerifyInfoModal(false)}
+                  />
+                </div>
+                <div className="small text-start" style={{ lineHeight: 1.8 }}>
+                  <p>
+                    1. 進行手機驗證(MID驗證)前，請先關閉 WiFi，並使用 4G/5G 之行動數據進行連線，若為雙卡機用戶請確認欲驗證之手機門號是否正在使用。
+                  </p>
+                  <p>
+                    2. 依法令規定為保障客戶權益，簽署要保書時，會透過「信用卡持卡人驗證」程序，輔助手機驗證(Mobile ID)，強化簽署者識別，本步驟之信用卡卡號輸入僅作為驗證用途，驗證通過後不會主動執行扣款。另外，驗證過程請使用要保人及被保險人本人申辦之信用卡驗證，若輸入非本人申辦之信用卡卡號將會驗證失敗。
+                  </p>
+                  <p className="mb-0">
+                    3. 完成上述之投保服務後，本公司將進行抽樣電訪程序確認是否為要保人本人完成文件簽署，為確保客戶權益，非本人完成驗證，本公司將不予承保。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary w-100 fw-bold mt-3"
+                  onClick={() => setShowVerifyInfoModal(false)}
+                >
+                  我已知悉
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -2028,16 +2369,16 @@ export default function App() {
       </h4>
 
       <div className="d-flex justify-content-between align-items-center mb-2">
-  <h6 className="fw-bold text-dark mb-0">👤 客戶基本資料</h6>
-  <button
-    type="button"
-    className="btn btn-sm btn-outline-primary fw-bold"
-    onClick={openAiQuoteModal}
-  >
-    🤖 AI快速報價
-  </button>
-</div>
-<div className="row g-3 bg-light p-3 rounded mb-4 border">
+        <h6 className="fw-bold text-dark mb-0">👤 客戶基本資料</h6>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-primary fw-bold"
+          onClick={openAiQuoteModal}
+        >
+          🤖 AI快速報價
+        </button>
+      </div>
+      <div className="row g-3 bg-light p-3 rounded mb-4 border">
         <div className="col-4">
           姓名*
           <input
@@ -2121,9 +2462,39 @@ export default function App() {
             onChange={(e) => setClientEmail(e.target.value)}
           />
         </div>
+        <div className="col-6">
+          身分證字號
+          <input
+            type="text"
+            className="form-control bg-white"
+            value={idNumber}
+            onChange={(e) => setIdNumber(e.target.value)}
+          />
+        </div>
+        <div className="col-6">
+          聯絡地址
+          <input
+            type="text"
+            className="form-control bg-white"
+            value={clientAddress}
+            onChange={(e) => setClientAddress(e.target.value)}
+          />
+        </div>
       </div>
       {/* 🚗 車籍資料 */}
-      <h6 className="fw-bold text-dark mb-2">🚗 車籍資料</h6>
+      <div className="d-flex justify-content-between align-items-center mb-2">
+        <h6 className="fw-bold text-dark mb-0">🚗 車籍資料</h6>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-primary fw-bold"
+          onClick={() => {
+            setUploadImageKind(null);
+            setShowFileUploadModal(true);
+          }}
+        >
+          📎 文件上傳
+        </button>
+      </div>
       <div className="p-3 rounded mb-4 bg-white border border-warning shadow-sm">
         <div className="row g-3 mb-3">
           <div className="col-6">
@@ -2599,10 +2970,13 @@ export default function App() {
         <div className="col-4">
           <button
             type="button"
-            className="btn btn-dark w-100 fw-bold"
-            onClick={() => setShowTableModal(true)}
+            className="btn btn-outline-primary w-100 fw-bold"
+            onClick={() => {
+              setTableModalFilterMode("issue");
+              setShowTableModal(true);
+            }}
           >
-            🔍 報價查詢
+            3. 線上出單
           </button>
         </div>
       </div>
@@ -2655,9 +3029,22 @@ export default function App() {
         </div>
       </div>
 
+
       {/* ⏳ 待簽署動態追蹤看板 (💡 修正問題 6：金額獨立、加粗紅字、無斜線) */}
       {/* ⏳ 待簽署動態追蹤看板 */}
-      <h6 className="fw-bold text-dark mb-2">⏳ 待簽署動態追蹤看板</h6>
+      <div className="d-flex justify-content-between align-items-center mb-2">
+        <h6 className="fw-bold text-dark mb-0">⏳ 待簽署動態追蹤看板</h6>
+        <button
+          type="button"
+          className="btn btn-sm btn-dark fw-bold"
+          onClick={() => {
+            setTableModalFilterMode("all");
+            setShowTableModal(true);
+          }}
+        >
+          🔍 報價查詢
+        </button>
+      </div>
       <div className="table-responsive">
         <table
           className="table table-bordered align-middle text-center shadow-sm"
@@ -2683,7 +3070,7 @@ export default function App() {
                   <td>
                     <small className="font-monospace fw-bold">
                       {q.quoteId}
-             </small>
+                    </small>
                   </td>
                   <td>
                     <b>{q.clientName}</b>
@@ -3072,7 +3459,7 @@ export default function App() {
       {showOtpModal && (
         <div
           className="modal d-block show bg-black bg-opacity-75"
-          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100050, overflowY: "auto" }}
+          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100080, overflowY: "auto" }}
         >
           <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
             <div className="bg-white rounded-3 p-4 shadow-lg" style={{ maxWidth: "400px", width: "100%" }}>
@@ -3269,7 +3656,7 @@ export default function App() {
                     <div className="col-6"><span className="text-muted">聯絡電話：</span>{queryRecord.phone || "-"}</div>
                     <div className="col-6"><span className="text-muted">E-mail：</span>{queryRecord.client_email || "-"}</div>
                     <div className="col-6"><span className="text-muted">繳費狀態：</span>{queryRecord.payment_status}</div>
-                    <div className="col-6"><span className="text-muted">身分驗證：</span>{queryRecord.otp_verified ? "✅ 已驗證" : "未驗證"}</div>
+                    <div className="col-6"><span className="text-muted">身分驗證：</span>{[queryRecord.otp_verified, queryRecord.mid_verified, queryRecord.card_verified].filter(Boolean).length >= 2 ? "✅ 已驗證" : "未驗證"}</div>
                   </div>
 
                   <table className="table table-sm table-bordered small mb-3">
@@ -3316,11 +3703,51 @@ export default function App() {
             </div>
           </div>
         </div>
-      )}</div>
+      )}    </div>
+
+              <div className="row g-2 small mb-3">
+                <div className="col-6"><span className="text-muted">報價編號：</span><span className="font-monospace fw-bold">{queryRecord.quoteId}</span></div>
+                <div className="col-6"><span className="text-muted">狀態：</span><span className="fw-bold">{queryRecord.status}</span></div>
+                <div className="col-6"><span className="text-muted">客戶姓名：</span>{queryRecord.clientName}</div>
+                <div className="col-6"><span className="text-muted">車牌號碼：</span>{queryRecord.carNumber}</div>
+                <div className="col-6"><span className="text-muted">車種：</span>{queryRecord.vehicle}</div>
+                <div className="col-6"><span className="text-muted">強制保期：</span>{queryRecord.compulsoryStartDate} ~ {queryRecord.compulsoryEndDate}</div>
+                <div className="col-6"><span className="text-muted">任意保期：</span>{queryRecord.arbitraryStartDate} ~ {queryRecord.arbitraryEndDate}</div>                <div className="col-6"><span className="text-muted">聯絡電話：</span>{queryRecord.phone || "-"}</div>
+                <div className="col-6"><span className="text-muted">E-mail：</span>{queryRecord.clientEmail || "-"}</div>
+              </div>
+
+              <table className="table table-sm table-bordered small mb-3">
+                <thead className="table-light">
+                  <tr>
+                    <th style={{ width: "50px" }}>代號</th>
+                    <th>保險種類</th>
+                    <th className="text-end" style={{ width: "110px" }}>保險費(元)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(queryRecord.coverageItems && queryRecord.coverageItems.length > 0
+                    ? queryRecord.coverageItems
+                    : [{ code: "21", name: "強制責任保險", amount: queryRecord.compulsoryPremium }]
+                  ).map((item, idx) => (
+                    <tr key={idx}>
+                      <td>{item.code}</td>
+                      <td>{item.name}</td>
+                      <td className="text-end">{item.amount?.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="small text-end">
+                <div>任意險保費(NT$)：<span className="fw-bold">{queryRecord.arbitraryPremium?.toLocaleString()}</span></div>
+                <div>強制險保費(NT$)：<span className="fw-bold">{queryRecord.compulsoryPremium?.toLocaleString()}</span></div>
+                <div className="fs-5 text-danger fw-bold mt-1 pt-1 border-top">總保險費(NT$)：{queryRecord.totalPremium?.toLocaleString()}</div>
+              </div>
             </div>
           </div>
         </div>
       )}
+
       {showTableModal && (
         <div
           className="modal d-block show bg-black bg-opacity-75"
@@ -3364,7 +3791,13 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {historyQuotes.map((q) => (
+                    {historyQuotes
+                      .filter((q) =>
+                        tableModalFilterMode === "issue"
+                          ? q.status !== "待簽署" && q.paymentStatus !== "已出單"
+                          : true
+                      )
+                      .map((q) => (
                       <tr
                         key={q.quoteId}
                         className="border-bottom border-secondary"
@@ -3407,7 +3840,7 @@ export default function App() {
                           </span>
                         </td>
                         <td>
-                          <div className="d-flex gap-1 justify-content-center">
+                          <div className="d-flex gap-1 justify-content-center align-items-center">
                             <button
                               type="button"
                               className="btn btn-sm btn-outline-light"
@@ -3417,7 +3850,7 @@ export default function App() {
                             >
                               🔍
                             </button>
-                            {q.status === "已簽署" && (
+                            {q.status === "已簽署" && q.paymentStatus !== "已出單" && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-outline-success"
@@ -3425,6 +3858,18 @@ export default function App() {
                               >
                                 💳
                               </button>
+                            )}
+                            {q.status === "已簽署" && q.paymentStatus !== "已出單" && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary fw-bold"
+                                onClick={() => openIssuePaymentFlow(q)}
+                              >
+                                出單
+                              </button>
+                            )}
+                            {q.paymentStatus === "已出單" && (
+                              <span className="badge bg-primary">已出單</span>
                             )}
                           </div>
                         </td>
@@ -3457,7 +3902,7 @@ export default function App() {
             style={{ maxWidth: "550px" }}
           >
             <div className="modal-content p-4 border shadow-lg bg-white rounded-3">
-            <div
+              <div
                 className="text-center fw-bold border-bottom pb-2 mb-3 text-primary"
                 style={{ fontSize: "1.2rem" }}
               >
@@ -3595,7 +4040,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="btn btn-primary w-50 fw-bold py-2"
+              className="btn btn-primary w-50 fw-bold"
               onClick={submitSignature}
               disabled={[otpVerified, midVerified, cardVerified].filter(Boolean).length < 2}
             >
@@ -3626,8 +4071,9 @@ export default function App() {
           </div>
         </div>
       )}
-            {/* 🤖 AI快速報價彈窗（規則式問答版） */}
-            {showAiQuoteModal && (
+
+      {/* 🤖 AI快速報價彈窗（規則式問答版） */}
+      {showAiQuoteModal && (
         <div
           className="modal-backdrop-custom"
           style={{
@@ -3655,7 +4101,7 @@ export default function App() {
                 onClick={() => setShowAiQuoteModal(false)}
               ></button>
             </div>
- 
+
             <div
               className="flex-grow-1 overflow-auto mb-2 p-2 bg-light rounded"
               style={{ minHeight: "260px" }}
@@ -3679,7 +4125,7 @@ export default function App() {
                   </div>
                 </div>
               ))}
- 
+
               {aiRecommendation && (
                 <div className="bg-white border rounded p-2 mt-2 small">
                   <div className="fw-bold text-success mb-2">✅ 建議投保組合</div>
@@ -3754,7 +4200,7 @@ export default function App() {
                 </div>
               )}
             </div>
- 
+
             {!aiRecommendation && (
               <div className="d-flex gap-2">
                 <button
@@ -3789,6 +4235,265 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* 💳 汽機車線上出單作業流程 */}
+      {showPaymentFlowModal && (
+        <div
+          className="modal d-block show bg-black bg-opacity-75"
+          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100055, overflowY: "auto" }}
+        >
+          <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
+            <div className="bg-white rounded-3 p-4 shadow-lg" style={{ maxWidth: "520px", width: "100%" }}>
+              <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                <h6 className="fw-bold text-primary mb-0">💳 汽機車線上出單作業流程</h6>
+                <button type="button" className="btn-close" onClick={() => setShowPaymentFlowModal(false)} />
+              </div>
+
+              <div className="border rounded p-3 mb-3 bg-light">
+                <div className="fw-bold small mb-2">核定明細：</div>
+                <div className="small">客戶姓名：{clientName}</div>
+                <div className="small">車牌號碼：{carNumber}</div>
+                <div className="small">車種項目：{vehicle}</div>
+                <div className="small mb-2">聯絡電話：{activeSignRecord?.phone || "未提供"}</div>
+                <div className="fw-bold text-danger">總保費金額合計：NT$ {totalPremium} 元</div>
+              </div>
+
+              <div className="d-flex justify-content-between align-items-start mb-2 gap-2">
+                <div className="text-danger fw-bold small">
+                  ⚠️ 行動投保繳費前請先完成OTP身分驗證後再進行繳費
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary flex-shrink-0"
+                  onClick={() => setShowPaymentNoticeModal(true)}
+                >
+                  繳費注意事項
+                </button>
+              </div>
+
+              <div
+                className={`d-flex justify-content-between align-items-center rounded-2 p-2 mb-3 ${
+                  otpVerified ? "bg-success bg-opacity-10" : "bg-warning bg-opacity-10"
+                }`}
+              >
+                <span className="small fw-bold">{otpVerified ? "✅ OTP驗證已通過" : "未驗證"}</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={() => setShowOtpModal(true)}
+                  disabled={otpVerified}
+                >
+                  {otpVerified ? "已驗證" : "OTP驗證"}
+                </button>
+              </div>
+
+              {otpVerified && (
+                <>
+                  <div className="fw-bold small mb-2">請選擇繳費方式：</div>
+                  <div className="list-group mb-3">
+                    <button
+                      type="button"
+                      className={`list-group-item list-group-item-action ${paymentMethod === "card" ? "active" : ""}`}
+                      onClick={() => setPaymentMethod("card")}
+                    >
+                      1. 信用卡
+                    </button>
+                    <button
+                      type="button"
+                      className={`list-group-item list-group-item-action ${paymentMethod === "jkopay" ? "active" : ""}`}
+                      onClick={() => setPaymentMethod("jkopay")}
+                    >
+                      2. 街口支付
+                    </button>
+                    <button
+                      type="button"
+                      className={`list-group-item list-group-item-action ${paymentMethod === "bank" ? "active" : ""}`}
+                      onClick={() => setPaymentMethod("bank")}
+                    >
+                      3. 銀行轉帳
+                    </button>
+                  </div>
+
+                  {paymentMethod === "card" && (
+                    <div className="mb-3">
+                      <label className="small fw-bold">卡號（16碼）</label>
+                      <input
+                        type="text"
+                        className="form-control mb-2 font-monospace"
+                        placeholder="---- ---- ---- ----"
+                        value={payCardNumber}
+                        onChange={handlePayCardNumberChange}
+                      />
+                      <div className="row g-2">
+                        <div className="col-6">
+                          <label className="small fw-bold">有效期限（MM/YYYY）</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            placeholder="MM/YYYY"
+                            value={payCardExpiry}
+                            onChange={handlePayCardExpiryChange}
+                          />
+                        </div>
+                        <div className="col-6">
+                          <label className="small fw-bold">卡片背面末3碼</label>
+                          <input
+                            type="text"
+                            className="form-control"
+                            maxLength={3}
+                            value={payCardCvv}
+                            onChange={(e) => setPayCardCvv(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {paymentMethod === "jkopay" && (
+                    <div className="mb-3 small text-muted">
+                      將導轉至街口支付App完成付款（模擬流程，按下方「確認繳費」即視為完成）。
+                    </div>
+                  )}
+
+                  {paymentMethod === "bank" && (
+                    <div className="mb-3 row g-2">
+                      <div className="col-4">
+                        <label className="small fw-bold">銀行代碼（3碼）</label>
+                        <input type="text" className="form-control" value={payBankCode} onChange={handlePayBankCodeChange} />
+                      </div>
+                      <div className="col-8">
+                        <label className="small fw-bold">銀行帳號（14碼）</label>
+                        <input type="text" className="form-control" value={payBankAccount} onChange={handlePayBankAccountChange} />
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn btn-success w-100 fw-bold py-2"
+                    onClick={handleConfirmPayment}
+                    disabled={paymentProcessing}
+                  >
+                    {paymentProcessing ? "處理中..." : "確認繳費"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 📌 繳費注意事項 */}
+      {showPaymentNoticeModal && (
+        <div
+          className="modal d-block show bg-black bg-opacity-75"
+          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100065, overflowY: "auto" }}
+        >
+          <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
+            <div className="bg-white rounded-3 p-4 shadow-lg" style={{ maxWidth: "460px", width: "100%" }}>
+              <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                <h6 className="fw-bold text-primary mb-0">📌 繳費注意事項</h6>
+                <button type="button" className="btn-close" onClick={() => setShowPaymentNoticeModal(false)} />
+              </div>
+              <ol className="small ps-3" style={{ lineHeight: 1.8 }}>
+                <li className="mb-2">
+                  完成線上身分驗證：通常透過「簡訊OTP動態密碼」、「投保人本人信用卡verification」或「金融身份識別（軟體憑證／網銀身分驗證）」來確定是你本人操作。
+                </li>
+                <li>
+                  身分一致性驗證：要保人與被保險人要為同一人，依金管會規定網路投保繳費之信用卡或支付帳戶，持有人必須與要保人（即被保險人）一致，無法使用他人信用卡代繳。
+                </li>
+              </ol>
+              <button
+                type="button"
+                className="btn btn-outline-secondary w-100 fw-bold mt-2"
+                onClick={() => setShowPaymentNoticeModal(false)}
+              >
+                我已了解
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ✅ 保單生效說明 */}
+      {showPolicyActiveModal && (
+        <div
+          className="modal d-block show bg-black bg-opacity-75"
+          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100070, overflowY: "auto" }}
+        >
+          <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
+            <div className="bg-white rounded-3 p-4 shadow-lg text-center" style={{ maxWidth: "420px", width: "100%" }}>
+              <div className="fs-1 mb-2">✅</div>
+              <h6 className="fw-bold text-success mb-3">保單生效說明</h6>
+              <p className="small text-muted" style={{ lineHeight: 1.8 }}>
+                您的車險投保已正式生效，後續本公司會寄送簡訊給您，點選所附網址即可收到您的保險電子保單。
+              </p>
+              <button type="button" className="btn btn-primary w-100 fw-bold mt-2" onClick={closePolicyActiveModal}>
+                返回經辦主頁
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 📎 文件上傳（車籍資料） */}
+      {showFileUploadModal && (
+        <div
+          className="modal d-block show bg-black bg-opacity-75"
+          style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 100060, overflowY: "auto" }}
+        >
+          <div className="d-flex align-items-center justify-content-center min-vh-100 p-3">
+            <div className="bg-white rounded-3 p-4 shadow-lg" style={{ maxWidth: "480px", width: "100%" }}>
+              <div className="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                <h6 className="fw-bold text-primary mb-0">📎 文件上傳</h6>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => {
+                    setShowFileUploadModal(false);
+                    setUploadImageKind(null);
+                  }}
+                />
+              </div>
+              <p className="small text-muted" style={{ lineHeight: 1.8 }}>
+                請將您要上傳的檔案拖拉至此邊框內，系統將解析內容後置放於輸入欄位內，供您檢修。初期請您配合優先上傳txt檔，如姓名、車號、生日、ID、電話、Email、地址及廠牌車系等車籍資料。
+              </p>
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={handleFileDrop}
+                className={`d-flex flex-column align-items-center justify-content-center text-center rounded-3 p-4 ${
+                  isDraggingFile ? "border border-primary bg-primary bg-opacity-10" : "border border-secondary-subtle bg-light"
+                }`}
+                style={{ borderStyle: "dashed", borderWidth: "2px", minHeight: "160px", cursor: "pointer" }}
+              >
+                <div className="fs-1 mb-2">📁</div>
+                <div className="fw-bold text-muted">拖拉檔案到此處，或點擊選擇檔案</div>
+                <div className="small text-muted mt-1">目前優先支援 .txt 文字檔</div>
+                <input type="file" className="d-none" onChange={handleFileInputChange} accept=".txt,image/*" />
+              </label>
+
+              {uploadImageKind === "choose" && (
+                <div className="mt-3 p-3 border rounded bg-warning bg-opacity-10">
+                  <div className="small fw-bold mb-2">偵測到圖片檔案，請問這是：</div>
+                  <div className="d-flex gap-2">
+                    <button type="button" className="btn btn-outline-dark btn-sm flex-fill" onClick={respondHandwritingImage}>
+                      ✍️ 手寫圖檔
+                    </button>
+                    <button type="button" className="btn btn-outline-dark btn-sm flex-fill" onClick={respondPrintedImage}>
+                      🖨️ 印刷字體圖檔
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 } // ⚠️ 鋼鐵終極封頂結尾大括號！
+
