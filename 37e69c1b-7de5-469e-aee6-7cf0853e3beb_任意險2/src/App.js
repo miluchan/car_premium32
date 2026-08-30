@@ -46,7 +46,7 @@ const INSURANCE_RATE_ENGINE = {
   hullBaseRates: { "01甲式": 0.022, "05乙式": 0.011, "07丙式": 0.0065 },
   theftBaseRate: 0.0058,
   compulsoryBase: { 自小客: 1318, 重型機車: 1470 },
-  annualDepreciation: 0.75,
+  annualDepreciation: 0.85,
 };
 
 // 🚗 23 檔完全體車籍字典 (挑選車種全自動取得價格與c.c.數)
@@ -1122,7 +1122,7 @@ export default function App() {
     setCarAge(calculatedAge);
     const originalValue = parseFloat(replacementValue) || 0;
     setDepreciatedInsuredValue(
-      Math.round(originalValue * Math.pow(0.75, calculatedAge) * 10) / 10
+      Math.round(originalValue * Math.pow(0.85, calculatedAge) * 10) / 10
     );
     setIsCalc(false);
   }, [manufactureDate, replacementValue]);
@@ -1344,7 +1344,7 @@ export default function App() {
       p_passenger = 0;
     const hullVersion = pickVersionedRate(hullRateVersions, startDate) || {
       effective_date: "預設",
-      depreciation_rate: 0.75,
+      depreciation_rate: 0.85,
       base_rate_a: 0.022,
       base_rate_b: 0.011,
       base_rate_c: 0.0065,
