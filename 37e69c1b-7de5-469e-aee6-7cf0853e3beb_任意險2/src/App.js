@@ -38,6 +38,8 @@ document.documentElement.lang = "zh-TW";
 const SUPABASE_URL = "https://smrywtpsfrybqslypttj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_X_T4spfQy204iLHFgjd7NA_d4yQ-3Bz";
 const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+// 出單：寫入住火系統保批單帳款檔 ao_plyedr_prem（Edge Function issue-policy-b2b），取得強制險 CC／任意險 AC 保單號碼
+const ISSUE_API_URL = SUPABASE_URL + "/functions/v1/issue-policy-b2b";
 
 // 後端規則引擎
 const INSURANCE_RATE_ENGINE = {
@@ -285,6 +287,24 @@ export default function App() {
   const [payBankCode, setPayBankCode] = useState("");
   const [payBankAccount, setPayBankAccount] = useState("");
   const [paymentProcessing, setPaymentProcessing] = useState(false);
+  const [issuedPolicies, setIssuedPolicies] = useState([]); // [{kind:"CC"|"AC", policyNo}]
+  // 從產險系統選單進入時網址帶 ?sso=（業代登入憑證）；出單時送回，帳款檔記錄經辦人／經紀人
+  const [agentToken] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get("sso");
+      if (t) {
+        sessionStorage.setItem("bsk_sso", t);
+        params.delete("sso");
+        const qs = params.toString();
+        window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+        return t;
+      }
+      return sessionStorage.getItem("bsk_sso") || "";
+    } catch (e) {
+      return "";
+    }
+  });
 
   const handlePayCardNumberChange = (e) => {
     const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
@@ -358,27 +378,43 @@ export default function App() {
         return;
       }
     }
+    const qid = activeSignRecord?.quoteId;
+    if (!qid) {
+      alert("⚠️ 找不到報價單號，請重新從清單點「出單」。");
+      return;
+    }
+    if (!agentToken) {
+      alert("⚠️ 請由產險系統選單進入「汽車險報價投保（B2B）」，才能出單（帳款檔需記錄經辦人）。");
+      return;
+    }
     setPaymentProcessing(true);
-    // 🧪 先用模擬方式完成繳費，之後串接真實金流時，這裡改成呼叫金流API
-    setTimeout(async () => {
-      const qid = activeSignRecord?.quoteId;
-      if (qid) {
-        try {
-          await supabaseClient
-            .from("quote_full_records")
-            .update({ payment_status: "已出單" })
-            .eq("quotation_no", qid);
-        } catch (e) {}
+    (async () => {
+      try {
+        // 🧪 先用模擬方式完成繳費，之後串接真實金流時，這裡改成呼叫金流API
+        await new Promise((r) => setTimeout(r, 1200));
+        // 出單：寫入保批單帳款檔（強制險 CC、任意險 AC 各一張），成功才顯示保單生效說明
+        const res = await fetch(ISSUE_API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ quoteNo: qid, agentToken, payMethod: paymentMethod }),
+        });
+        const out = await res.json().catch(() => ({}));
+        console.log("issue-policy-b2b", paymentMethod, qid, res.status, out);
+        if (!res.ok || !out.ok) throw new Error(out.error || "HTTP " + res.status);
+        if (!out.policies || !out.policies.length) throw new Error("未取得保單號碼（單號 " + qid + "）");
+        setIssuedPolicies(out.policies);
         setHistoryQuotes((prev) =>
-          prev.map((q) =>
-            q.quoteId === qid ? { ...q, paymentStatus: "已出單" } : q
-          )
+          prev.map((q) => (q.quoteId === qid ? { ...q, paymentStatus: "已出單" } : q))
         );
+        setShowPaymentFlowModal(false);
+        setShowPolicyActiveModal(true);
+      } catch (err) {
+        console.error("出單失敗", err);
+        alert("⚠️ 出單失敗：" + err.message + "\n請稍後再按一次「確認繳費」。");
+      } finally {
+        setPaymentProcessing(false);
       }
-      setPaymentProcessing(false);
-      setShowPaymentFlowModal(false);
-      setShowPolicyActiveModal(true);
-    }, 1200);
+    })();
   };
 
   // 保單生效說明關閉：整批收掉彈窗，回到經辦主頁
@@ -2365,7 +2401,7 @@ export default function App() {
       translate="no"
     >
       <h4 className="fw-bold mb-4 text-center text-primary border-bottom pb-2">
-        📋 汽車險報價系統
+        📋 汽車險報價系統（B2B）
       </h4>
 
       <div className="d-flex justify-content-between align-items-center mb-2">
@@ -4428,6 +4464,16 @@ export default function App() {
               <p className="small text-muted" style={{ lineHeight: 1.8 }}>
                 您的車險投保已正式生效，後續本公司會寄送簡訊給您，點選所附網址即可收到您的保險電子保單。
               </p>
+              {issuedPolicies.length > 0 && (
+                <div className="border rounded-2 bg-light p-2 mb-2 small text-start">
+                  {issuedPolicies.map((p) => (
+                    <div key={p.kind} className="d-flex justify-content-between">
+                      <span className="text-muted">{p.kind === "CC" ? "強制險保單號碼" : "任意險保單號碼"}</span>
+                      <span className="fw-bold">{p.policyNo}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <button type="button" className="btn btn-primary w-100 fw-bold mt-2" onClick={closePolicyActiveModal}>
                 返回經辦主頁
               </button>
