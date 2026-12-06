@@ -40,6 +40,8 @@ const SUPABASE_KEY = "sb_publishable_X_T4spfQy204iLHFgjd7NA_d4yQ-3Bz";
 const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
 // 出單：寫入住火系統保批單帳款檔 ao_plyedr_prem（Edge Function issue-policy-b2b），取得強制險 CC／任意險 AC 保單號碼
 const ISSUE_API_URL = SUPABASE_URL + "/functions/v1/issue-policy-b2b";
+// 產險系統功能選單（「返回選單」）
+const MENU_URL = "https://fire-eq-quote-sigma.vercel.app/menu";
 
 // 後端規則引擎
 const INSURANCE_RATE_ENGINE = {
@@ -400,7 +402,7 @@ export default function App() {
         });
         const out = await res.json().catch(() => ({}));
         console.log("issue-policy-b2b", paymentMethod, qid, res.status, out);
-        if (!res.ok || !out.ok) throw new Error(out.error || "HTTP " + res.status);
+        if (!res.ok || !out.ok) throw new Error(out.error || out.message || out.msg || "HTTP " + res.status);
         if (!out.policies || !out.policies.length) throw new Error("未取得保單號碼（單號 " + qid + "）");
         setIssuedPolicies(out.policies);
         setHistoryQuotes((prev) =>
@@ -2985,7 +2987,7 @@ export default function App() {
 
       {/* 💡 修正問題 5：三大控制按鈕改為一橫列排版 */}
       <div className="row g-2 mb-2">
-        <div className="col-4">
+        <div className="col-3">
           <button
             type="button"
             onClick={triggerCalc}
@@ -2994,7 +2996,7 @@ export default function App() {
             1. 試算保費
           </button>
         </div>
-        <div className="col-4">
+        <div className="col-3">
           <button
             type="button"
             onClick={handleSave}
@@ -3003,7 +3005,7 @@ export default function App() {
             2. 儲存報價單
           </button>
         </div>
-        <div className="col-4">
+        <div className="col-3">
           <button
             type="button"
             className="btn btn-outline-primary w-100 fw-bold"
@@ -3013,6 +3015,16 @@ export default function App() {
             }}
           >
             3. 線上出單
+          </button>
+        </div>
+        <div className="col-3">
+          {/* 返回產險系統功能選單 */}
+          <button
+            type="button"
+            className="btn btn-outline-secondary w-100 fw-bold"
+            onClick={() => { window.location.href = MENU_URL; }}
+          >
+            返回選單
           </button>
         </div>
       </div>
